@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Speed Reader</title>
+<style>
+  :root {
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: #f4f5f7;
+    color: #1a1a1a;
+    min-height: 100vh;
+  }
+
+  /* ---------- Setup screen ---------- */
+  #setup {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 48px 20px 80px;
+  }
+  #setup h1 {
+    font-size: 28px;
+    margin-bottom: 4px;
+  }
+  #setup p.subtitle {
+    color: #666;
+    margin-top: 0;
+    margin-bottom: 28px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 24px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    margin-bottom: 20px;
+  }
+  textarea#textInput {
+    width: 100%;
+    min-height: 220px;
+    resize: vertical;
+    padding: 14px;
+    border: 1px solid #d8d8dc;
+    border-radius: 8px;
+    font-size: 15px;
+    line-height: 1.5;
+    font-family: inherit;
+  }
+  textarea#textInput:focus {
+    outline: none;
+    border-color: #333;
+  }
+  .upload-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  .file-label {
+    display: inline-block;
+    padding: 9px 16px;
+    background: #eee;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .file-label:hover { background: #e2e2e2; }
+  #fileInput { display: none; }
+  #fileStatus {
+    font-size: 13px;
+    color: #666;
+  }
+  .speed-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 4px;
+  }
+  .speed-row label {
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 150px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #111;
+  }
+  .stats {
+    display: flex;
+    gap: 24px;
+    margin-top: 16px;
+    font-size: 13px;
+    color: #666;
+  }
+  .stats strong {
+    color: #1a1a1a;
+  }
+  .voice-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #eee;
+  }
+  .voice-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: #111;
+  }
+  .voice-row label {
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .voice-row.unsupported label {
+    color: #999;
+    cursor: not-allowed;
+  }
+  .voice-note {
+    font-size: 12px;
+    color: #999;
+    margin-left: auto;
+  }
+  #startBtn {
+    width: 100%;
+    padding: 16px;
+    font-size: 17px;
+    font-weight: 700;
+    background: #111;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  #startBtn:disabled {
+    background: #ccc;
+    cursor: not-allowed;
+  }
+  #startBtn:not(:disabled):hover {
+    background: #333;
+  }
+  .hint {
+    font-size: 12px;
+    color: #999;
+    text-align: center;
+    margin-top: 10px;
+  }
+
+  /* ---------- Reading mode ---------- */
+  #reader {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    cursor: pointer;
+    user-select: none;
+  }
+  #reader[hidden] { display: none; }
+  #wordDisplay {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: baseline;
+    width: 92vw;
+    max-width: 1100px;
+    font-size: clamp(32px, 8vw, 88px);
+    font-weight: 600;
+    font-family: "Courier New", Courier, monospace;
+  }
+  #wdPrefix, #wdPivot, #wdSuffix {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #wdPrefix {
+    text-align: right;
+    color: #fff;
+    white-space: pre-wrap;
+  }
+  #wdPivot {
+    text-align: center;
+    color: #e8433f;
+    white-space: pre;
+  }
+  #wdSuffix {
+    text-align: left;
+    color: #fff;
+    white-space: pre-wrap;
+  }
+  #exitBtn {
+    position: absolute;
+    top: 20px;
+    right: 24px;
+    background: none;
+    border: none;
+    color: rgba(255,255,255,0.55);
+    font-size: 32px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 8px;
+  }
+  #exitBtn:hover { color: #fff; }
+</style>
+</head>
+<body>
+
+  <div id="setup">
+    <h1>Speed Reader</h1>
+    <p class="subtitle">Paste text or upload a file, pick a speed, then read one word at a time &mdash; readrrr-style.</p>
+
+    <div class="card">
+      <textarea id="textInput" placeholder="Paste your text here&hellip;"></textarea>
+      <div class="upload-row">
+        <label class="file-label" for="fileInput">Upload .txt or .pdf</label>
+        <input type="file" id="fileInput" accept=".txt,.pdf,application/pdf,text/plain">
+        <span id="fileStatus"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="speed-row">
+        <label for="wpmSlider">Speed: <span id="wpmValue">400</span> WPM</label>
+        <input type="range" id="wpmSlider" min="200" max="800" step="25" value="400">
+      </div>
+      <div class="stats">
+        <span><strong id="wordCount">0</strong> words</span>
+        <span>~<strong id="estTime">0:00</strong> to read</span>
+      </div>
+      <div class="voice-row" id="voiceRow">
+        <input type="checkbox" id="voiceToggle">
+        <label for="voiceToggle">🔊 Read aloud, synced to the word on screen</label>
+      </div>
+    </div>
+
+    <button id="startBtn" disabled>Start Reading</button>
+    <p class="hint">In reading mode: click the word or press space to pause &middot; arrow keys to step &middot; Esc or &times; to exit</p>
+  </div>
+
+  <div id="reader" hidden>
+    <button id="exitBtn" aria-label="Exit reading mode">&times;</button>
+    <div id="wordDisplay">
+      <span id="wdPrefix"></span><span id="wdPivot"></span><span id="wdSuffix"></span>
+    </div>
+  </div>
+
+<script>
+  const PDFJS_VERSION = '3.11.174';
+  let pdfjsLoadPromise = null;
+
+  // Loaded on demand, only when a PDF is actually selected — most sessions
+  // just paste text, so there's no reason to ship ~350KB of parser upfront.
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve();
+    if (pdfjsLoadPromise) return pdfjsLoadPromise;
+    pdfjsLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.min.js`;
+      script.onload = () => {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
+        resolve();
+      };
+      script.onerror = () => reject(new Error('Failed to load PDF support — check your connection.'));
+      document.head.appendChild(script);
+    });
+    return pdfjsLoadPromise;
+  }
+
+  const textInput   = document.getElementById('textInput');
+  const fileInput   = document.getElementById('fileInput');
+  const fileStatus  = document.getElementById('fileStatus');
+  const wpmSlider   = document.getElementById('wpmSlider');
+  const wpmValue    = document.getElementById('wpmValue');
+  const wordCountEl = document.getElementById('wordCount');
+  const estTimeEl   = document.getElementById('estTime');
+  const startBtn    = document.getElementById('startBtn');
+  const voiceRow    = document.getElementById('voiceRow');
+  const voiceToggle = document.getElementById('voiceToggle');
+
+  const setupEl   = document.getElementById('setup');
+  const readerEl  = document.getElementById('reader');
+  const exitBtn   = document.getElementById('exitBtn');
+  const wordDisplay = document.getElementById('wordDisplay');
+  const wdPrefix  = document.getElementById('wdPrefix');
+  const wdPivot   = document.getElementById('wdPivot');
+  const wdSuffix  = document.getElementById('wdSuffix');
+
+  let words = [];
+  let idx = 0;
+  let playing = false;
+  let timer = null;
+  let sessionWpm = 400;
+  let fileBusy = false;
+  let voiceEnabled = false;
+
+  // Restore the last speed the user picked, if any.
+  const savedWpm = Number(localStorage.getItem('speedReaderWpm'));
+  if (savedWpm >= 200 && savedWpm <= 800) {
+    wpmSlider.value = savedWpm;
+    wpmValue.textContent = savedWpm;
+  }
+
+  const voiceSupported = 'speechSynthesis' in window;
+  if (!voiceSupported) {
+    voiceToggle.disabled = true;
+    voiceRow.classList.add('unsupported');
+    voiceRow.insertAdjacentHTML('beforeend', '<span class="voice-note">Not supported in this browser</span>');
+  } else {
+    voiceToggle.checked = localStorage.getItem('speedReaderVoice') === '1';
+    voiceToggle.addEventListener('change', () => {
+      localStorage.setItem('speedReaderVoice', voiceToggle.checked ? '1' : '0');
+    });
+  }
+
+  // Re-splitting the whole text is only needed when the text itself changes,
+  // not on every WPM slider tick — keeps large pasted documents smooth to drag.
+  function recomputeWords() {
+    const raw = textInput.value.trim();
+    words = raw ? raw.split(/\s+/).filter(Boolean) : [];
+    wordCountEl.textContent = words.length;
+    startBtn.disabled = words.length === 0;
+  }
+
+  function updateTimeEstimate() {
+    const wpm = Number(wpmSlider.value);
+    const totalSeconds = Math.round((words.length / wpm) * 60);
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    estTimeEl.textContent = `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  textInput.addEventListener('input', () => {
+    recomputeWords();
+    updateTimeEstimate();
+  });
+
+  wpmSlider.addEventListener('input', () => {
+    wpmValue.textContent = wpmSlider.value;
+    updateTimeEstimate();
+    localStorage.setItem('speedReaderWpm', wpmSlider.value);
+  });
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (!file || fileBusy) return;
+    fileBusy = true;
+    fileInput.disabled = true;
+    fileStatus.textContent = 'Reading file…';
+    try {
+      let text = '';
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        text = await extractPdfText(file);
+        if (!text.trim()) {
+          fileStatus.textContent = `"${file.name}" has no extractable text — it may be scanned images. Try pasting the text instead.`;
+          return;
+        }
+      } else {
+        text = await file.text();
+      }
+      textInput.value = text.trim();
+      fileStatus.textContent = `Loaded "${file.name}"`;
+      recomputeWords();
+      updateTimeEstimate();
+    } catch (err) {
+      console.error(err);
+      fileStatus.textContent = err.message || 'Could not read that file.';
+    } finally {
+      fileBusy = false;
+      fileInput.disabled = false;
+      fileInput.value = ''; // allow re-selecting the same file later
+    }
+  });
+
+  async function extractPdfText(file) {
+    await loadPdfJs();
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const pageTexts = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      fileStatus.textContent = `Reading page ${i} of ${pdf.numPages}…`;
+      const page = await pdf.getPage(i);
+      const content = await page.getTextContent();
+      pageTexts.push(content.items.map(item => item.str).join(' '));
+    }
+    return pageTexts.join('\n\n');
+  }
+
+  // Optimal recognition point: pivot letter index based on word length.
+  function orpIndex(len) {
+    if (len <= 1) return 0;
+    if (len <= 4) return 1;
+    if (len <= 9) return 2;
+    if (len <= 13) return 3;
+    return 4;
+  }
+
+  function showWord(i) {
+    const word = words[i];
+    const p = orpIndex(word.length);
+    wdPrefix.textContent = word.slice(0, p);
+    wdPivot.textContent = word.slice(p, p + 1);
+    wdSuffix.textContent = word.slice(p + 1);
+    // Shrink very long words (compound words, URLs) so they never overflow
+    // the fixed-position word display.
+    wordDisplay.style.fontSize = word.length > 16
+      ? `clamp(18px, ${Math.max(3, 8 - (word.length - 16) * 0.3)}vw, 60px)`
+      : '';
+  }
+
+  // Multipliers are centered on 1x for an "average" word so the session's
+  // real pace tracks the chosen WPM instead of drifting slower — longer
+  // words and sentence breaks cost a bit more, short words a bit less.
+  function delayFor(word, baseMs) {
+    let factor = 1;
+    if (word.length > 10) factor += 0.35;
+    else if (word.length > 6) factor += 0.15;
+    else if (word.length <= 3) factor -= 0.15;
+    if (/[.!?]$/.test(word)) factor += 0.5;
+    else if (/[,;:]$/.test(word)) factor += 0.2;
+    return baseMs * factor;
+  }
+
+  // Web Speech API's rate=1 is roughly a natural ~175 WPM in most engines;
+  // scale around that so the WPM slider maps onto a speech rate.
+  function wpmToRate(wpm) {
+    return Math.min(6, Math.max(0.5, wpm / 175));
+  }
+
+  function speakWord(word, onDone) {
+    speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(word);
+    utter.rate = wpmToRate(sessionWpm);
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(safety);
+      onDone();
+    };
+    utter.onend = finish;
+    utter.onerror = finish;
+    // Safety net: some browsers/OSes silently fail to speak (no voices
+    // installed, tab lost audio focus) without ever firing onend — don't
+    // let that stall the whole session.
+    const safety = setTimeout(finish, Math.max(4000, (60000 / sessionWpm) * 6));
+    speechSynthesis.speak(utter);
+  }
+
+  function advance() {
+    idx++;
+    if (idx >= words.length) {
+      exitReader();
+      return;
+    }
+    showWord(idx);
+    scheduleNext();
+  }
+
+  function scheduleNext() {
+    if (!playing) return;
+    if (voiceEnabled) {
+      // Voice drives the pace here: the next word only appears once its
+      // audio finishes, so what's on screen always matches what's spoken.
+      speakWord(words[idx], () => {
+        if (playing) advance();
+      });
+    } else {
+      const baseMs = 60000 / sessionWpm;
+      const delay = delayFor(words[idx], baseMs);
+      timer = setTimeout(advance, delay);
+    }
+  }
+
+  function play() {
+    if (idx >= words.length) idx = 0;
+    playing = true;
+    scheduleNext();
+  }
+
+  function pause() {
+    playing = false;
+    clearTimeout(timer);
+    if (voiceSupported) speechSynthesis.cancel();
+  }
+
+  function togglePlay() {
+    playing ? pause() : play();
+  }
+
+  function enterReader() {
+    if (words.length === 0) return;
+    sessionWpm = Number(wpmSlider.value);
+    voiceEnabled = voiceSupported && voiceToggle.checked;
+    idx = 0;
+    setupEl.hidden = true;
+    readerEl.hidden = false;
+    showWord(idx);
+    play();
+  }
+
+  function exitReader() {
+    pause();
+    readerEl.hidden = true;
+    setupEl.hidden = false;
+  }
+
+  startBtn.addEventListener('click', enterReader);
+  exitBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    exitReader();
+  });
+
+  readerEl.addEventListener('click', (e) => {
+    if (e.target === exitBtn) return;
+    togglePlay();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (readerEl.hidden) return;
+    if (e.key === 'Escape') {
+      exitReader();
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      togglePlay();
+    } else if (e.key === 'ArrowRight') {
+      pause();
+      idx = Math.min(idx + 1, words.length - 1);
+      showWord(idx);
+      if (voiceEnabled) speakWord(words[idx], () => {});
+    } else if (e.key === 'ArrowLeft') {
+      pause();
+      idx = Math.max(idx - 1, 0);
+      showWord(idx);
+      if (voiceEnabled) speakWord(words[idx], () => {});
+    }
+  });
+
+  recomputeWords();
+  updateTimeEstimate();
+</script>
+</body>
+</html>
