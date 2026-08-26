@@ -15,7 +15,7 @@ Repo: https://github.com/koljaklug/reader
 - **200–800 WPM.** A slider sets reading speed, with a live word count and estimated reading time before you start.
 - **Distraction-free reading mode.** Click "Start Reading" to go full-screen: black background, one word at a time in white, nothing else on screen except a small &times; in the corner to exit.
 - **Optimal recognition point (ORP).** Each word's pivot letter — the one your eye should land on — is highlighted in red and horizontally fixed at the same screen position for every word, so your eyes stay still while words change under them. Word length sets the pivot position; very long words shrink to fit instead of overflowing.
-- **Read aloud, synced to the screen.** An optional voice toggle uses the browser's built-in Web Speech API to speak each word as it's shown. With voice on, *speech drives the pace*: the next word only appears once the current word finishes being spoken, so the word on screen is always the word you hear. The WPM slider controls the speech rate directly.
+- **Read aloud, synced to the screen.** An optional voice toggle uses the browser's built-in Web Speech API to speak each word as it's shown. With voice on, *speech drives the pace*: the next word only appears once the current word finishes being spoken, so the word on screen is always the word you hear. The WPM slider controls the speech rate directly, and a name-matching heuristic prefers a male-sounding voice (e.g. "David", "Daniel", "Google UK English Male") over whatever the browser's default happens to be — the setup screen shows which voice was picked once it's loaded.
 - **Keyboard and mouse shortcuts**, not on-screen buttons, to keep reading mode distraction-free:
   | Action | Control |
   |---|---|
@@ -26,12 +26,15 @@ Repo: https://github.com/koljaklug/reader
 
 ## How the pacing works
 
-**Silent mode** uses a per-word timer based on the chosen WPM, with small adjustments so the *real* average pace tracks the slider instead of drifting: longer words and short words nudge the delay up or down from a 1x baseline, and sentence-ending punctuation (`.`, `!`, `?`) adds a bit more pause than a comma or semicolon.
+**Silent mode** doesn't give every word the same slice of time. Instead, each word's display time is proportional to its length relative to the average word length of the pasted text — a long word lingers, a short word flicks by — while the *average* pace across the whole text still comes out to exactly the WPM you set (some words take a bit more time, some a bit less, and it nets out). A floor keeps one-letter words from flashing by unreadably fast; a deliberately loose ceiling only steps in for a genuinely pathological outlier (e.g. one 80-character compound word or URL), since a tight ceiling would fight the averaging the same way the floor already does for very short words. On ordinary prose the measured average pace lands within a fraction of a percent of the slider's WPM.
 
 **Voice mode** doesn't use that timer at all — each word is spoken with a `SpeechSynthesisUtterance`, and the display only advances to the next word in that utterance's `onend` callback. The WPM slider is translated into a speech `rate` (rate `1` ≈ a natural ~175 WPM in most engines), so turning the slider up both speaks and advances faster. A short safety timeout guards against the rare case where a browser's speech engine silently never fires `onend`.
 
 **Why this matters:** natural, comprehensible speech tops out well below 800 WPM. With voice on, you'll notice speech (and therefore the whole reading pace) can't get as fast or sound as natural at the top of the slider's range — that's an inherent TTS limit, not a bug. Silent mode isn't affected and supports the full 200–800 WPM range.
 
+## Voice selection
+
+The Web Speech API exposes no real "gender" field on a voice, so picking a male-sounding one is a name-matching heuristic: among the browser's installed English voices, it looks for common names used by Chrome, Edge, Safari and Firefox for male voices (e.g. `Male`, `David`, `Daniel`, `Alex`, `Fred`, `George`, `Mark`) and falls back to the browser's own default voice if none match. Which voices are actually installed — and therefore which one gets picked, and how natural it sounds — is entirely up to the browser and OS; there's no way to bundle or guarantee a specific voice from a static web page.
 
 ## File structure
 

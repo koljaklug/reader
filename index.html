@@ -246,6 +246,7 @@
       <div class="voice-row" id="voiceRow">
         <input type="checkbox" id="voiceToggle">
         <label for="voiceToggle">🔊 Read aloud, synced to the word on screen</label>
+        <span class="voice-note" id="voiceNote"></span>
       </div>
     </div>
 
@@ -304,12 +305,15 @@
   const wdSuffix  = document.getElementById('wdSuffix');
 
   let words = [];
+  let avgWordLength = 1;
   let idx = 0;
   let playing = false;
   let timer = null;
   let sessionWpm = 400;
   let fileBusy = false;
   let voiceEnabled = false;
+  let selectedVoice = null;
+  let voiceSelectionPromise = null;
 
   // Restore the last speed the user picked, if any.
   const savedWpm = Number(localStorage.getItem('speedReaderWpm'));
@@ -318,16 +322,20 @@
     wpmValue.textContent = savedWpm;
   }
 
+  const voiceNote = document.getElementById('voiceNote');
   const voiceSupported = 'speechSynthesis' in window;
   if (!voiceSupported) {
     voiceToggle.disabled = true;
     voiceRow.classList.add('unsupported');
-    voiceRow.insertAdjacentHTML('beforeend', '<span class="voice-note">Not supported in this browser</span>');
+    voiceNote.textContent = 'Not supported in this browser';
   } else {
     voiceToggle.checked = localStorage.getItem('speedReaderVoice') === '1';
     voiceToggle.addEventListener('change', () => {
       localStorage.setItem('speedReaderVoice', voiceToggle.checked ? '1' : '0');
     });
+    // Kick off voice selection in the background so it's ready (and the
+    // picked voice's name is shown) before the user even hits start.
+    ensureVoiceSelected();
   }
 
   // Re-splitting the whole text is only needed when the text itself changes,
@@ -335,6 +343,9 @@
   function recomputeWords() {
     const raw = textInput.value.trim();
     words = raw ? raw.split(/\s+/).filter(Boolean) : [];
+    avgWordLength = words.length
+      ? words.reduce((sum, w) => sum + w.length, 0) / words.length
+      : 1;
     wordCountEl.textContent = words.length;
     startBtn.disabled = words.length === 0;
   }
@@ -425,17 +436,19 @@
       : '';
   }
 
-  // Multipliers are centered on 1x for an "average" word so the session's
-  // real pace tracks the chosen WPM instead of drifting slower — longer
-  // words and sentence breaks cost a bit more, short words a bit less.
-  function delayFor(word, baseMs) {
-    let factor = 1;
-    if (word.length > 10) factor += 0.35;
-    else if (word.length > 6) factor += 0.15;
-    else if (word.length <= 3) factor -= 0.15;
-    if (/[.!?]$/.test(word)) factor += 0.5;
-    else if (/[,;:]$/.test(word)) factor += 0.2;
-    return baseMs * factor;
+  // Rather than showing every word for the same slice of time, each word's
+  // display time is proportional to its length relative to the text's
+  // average word length — so a long word lingers and a short word flicks by,
+  // while the *average* pace across the whole text still comes out to
+  // exactly the chosen WPM (that's the whole point of "average": some words
+  // take more, some take less, and it nets out). Only a floor is applied,
+  // so a one-letter word doesn't flash by unreadably fast — the ceiling is
+  // deliberately loose (only stepping in for a genuinely pathological
+  // outlier) so it doesn't fight the averaging the way the floor already
+  // does for very short words.
+  function delayFor(word, avgMs) {
+    const factor = avgWordLength > 0 ? word.length / avgWordLength : 1;
+    return avgMs * Math.min(6, Math.max(0.4, factor));
   }
 
   // Web Speech API's rate=1 is roughly a natural ~175 WPM in most engines;
@@ -444,10 +457,54 @@
     return Math.min(6, Math.max(0.5, wpm / 175));
   }
 
+  // The API exposes no real gender field, so this is a name-matching
+  // heuristic against the common voice names shipped by Chrome, Edge,
+  // Safari and Firefox across OSes (e.g. "Google UK English Male",
+  // "Microsoft David", "Daniel", "Alex", "Fred"). Falls back to whatever
+  // the browser considers its default voice if nothing matches.
+  const MALE_VOICE_HINTS = [
+    'male', 'david', 'daniel', 'alex', 'fred', 'george', 'mark', 'matthew',
+    'ryan', 'guy', 'tom', 'oliver', 'arthur', 'aaron', 'james', 'thomas',
+    'eric', 'brian', 'justin', 'gordon', 'liam', 'noah', 'ethan',
+  ];
+
+  function pickMaleVoice(voices) {
+    if (!voices.length) return null;
+    const english = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('en'));
+    const pool = english.length ? english : voices;
+    const male = pool.find(v => MALE_VOICE_HINTS.some(hint => v.name.toLowerCase().includes(hint)));
+    return male || pool.find(v => v.default) || pool[0];
+  }
+
+  function loadVoicesOnce() {
+    return new Promise(resolve => {
+      const existing = speechSynthesis.getVoices();
+      if (existing.length) { resolve(existing); return; }
+      speechSynthesis.onvoiceschanged = () => resolve(speechSynthesis.getVoices());
+      // Some browsers never fire onvoiceschanged (or have no voices at
+      // all) — don't let voice selection hang the session waiting on it.
+      setTimeout(() => resolve(speechSynthesis.getVoices()), 500);
+    });
+  }
+
+  function ensureVoiceSelected() {
+    if (!voiceSelectionPromise) {
+      voiceSelectionPromise = loadVoicesOnce().then(voices => {
+        selectedVoice = pickMaleVoice(voices);
+        if (voiceNote) {
+          voiceNote.textContent = selectedVoice ? `voice: ${selectedVoice.name}` : '';
+        }
+        return selectedVoice;
+      });
+    }
+    return voiceSelectionPromise;
+  }
+
   function speakWord(word, onDone) {
     speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(word);
     utter.rate = wpmToRate(sessionWpm);
+    if (selectedVoice) utter.voice = selectedVoice;
     let done = false;
     const finish = () => {
       if (done) return;
@@ -483,8 +540,8 @@
         if (playing) advance();
       });
     } else {
-      const baseMs = 60000 / sessionWpm;
-      const delay = delayFor(words[idx], baseMs);
+      const avgMs = 60000 / sessionWpm;
+      const delay = delayFor(words[idx], avgMs);
       timer = setTimeout(advance, delay);
     }
   }
@@ -505,10 +562,11 @@
     playing ? pause() : play();
   }
 
-  function enterReader() {
+  async function enterReader() {
     if (words.length === 0) return;
     sessionWpm = Number(wpmSlider.value);
     voiceEnabled = voiceSupported && voiceToggle.checked;
+    if (voiceEnabled) await ensureVoiceSelected();
     idx = 0;
     setupEl.hidden = true;
     readerEl.hidden = false;
