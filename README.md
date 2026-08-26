@@ -1,6 +1,6 @@
 # Speed Reader
 
-A single-file, static RSVP (Rapid Serial Visual Presentation) speed reader, in the spirit of the [readrrr](https://www.readrrr.app/) app: it flashes one word at a time in a fixed spot on screen so your eyes never move, letting you read well beyond normal scanning speed.
+A single-file, static RSVP (Rapid Serial Visual Presentation) speed reader: it flashes one word at a time in a fixed spot on screen so your eyes never move, letting you read well beyond normal scanning speed.
 
 Live site: https://koljaklug.github.io/reader/
 Repo: https://github.com/koljaklug/reader
@@ -32,37 +32,6 @@ Repo: https://github.com/koljaklug/reader
 
 **Why this matters:** natural, comprehensible speech tops out well below 800 WPM. With voice on, you'll notice speech (and therefore the whole reading pace) can't get as fast or sound as natural at the top of the slider's range — that's an inherent TTS limit, not a bug. Silent mode isn't affected and supports the full 200–800 WPM range.
 
-## Browser support
-
-Everything works in any modern browser. The one exception is the voice toggle, which needs [Web Speech API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Speech_API) support (`window.speechSynthesis`) — where it's unavailable, the toggle is automatically disabled with a note, and the rest of the app is unaffected.
-
-## Running locally
-
-No build step needed — just serve the folder:
-
-```bash
-git clone https://github.com/koljaklug/reader.git
-cd reader
-python3 -m http.server 8080
-```
-
-Then open `http://localhost:8080`.
-
-Or just open `index.html` directly in a browser — everything except PDF upload (which needs `http(s)://`, not `file://`, for the CDN script and worker to load reliably) works from disk too.
-
-## Deploying
-
-Hosted via GitHub Pages from the `main` branch root:
-
-1. On GitHub: **Settings → Pages → Source → Deploy from a branch**, branch `main`, folder `/ (root)`.
-2. Push to `main` — GitHub Pages rebuilds automatically (usually within 1–2 minutes).
-3. Visit `https://koljaklug.github.io/reader/`.
-
-```bash
-git add index.html
-git commit -m "..."
-git push
-```
 
 ## File structure
 
